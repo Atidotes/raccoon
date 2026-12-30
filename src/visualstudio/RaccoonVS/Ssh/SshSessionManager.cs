@@ -46,7 +46,10 @@ namespace RaccoonVS.Ssh
             /// <summary>最近一次已知尺寸，pty 申请时可能已过时，attach 后会用它补发一次。</summary>
             public uint Cols;
             public uint Rows;
-            /// <summary>ShellStream 的读写都在这个线程上串行，Stream 不是线程安全的。</summary>
+            /// <summary>
+            /// 写数据和改窗口的互斥锁。只包住不会阻塞的写操作；
+            /// 绝不能拿它包住会阻塞的 ShellStream.Read（见 Pump），否则会卡死 UI 线程。
+            /// </summary>
             public readonly object Io = new object();
         }
 
@@ -152,21 +155,24 @@ namespace RaccoonVS.Ssh
         {
             var buffer = new byte[BufferSize];
             var chars = new char[BufferSize + 1];
+            var shell = session.Shell;
 
             try
             {
                 while (true)
                 {
-                    int read;
-                    lock (session.Io)
+                    if (shell == null || !shell.CanRead)
                     {
-                        if (session.Shell == null || !session.Shell.CanRead)
-                        {
-                            break;
-                        }
-                        read = session.Shell.Read(buffer, 0, buffer.Length);
+                        break;
                     }
 
+                    // Read 会一直阻塞到远端有输出为止。这里绝对不能加 session.Io：
+                    // Input/Resize 是在 UI 线程上调用、也要拿这把锁的，终端空闲时
+                    // 用户敲下的第一个字就会把整个 VS UI 线程锁死（编辑器、复制粘贴全跟着卡住）。
+                    //
+                    // ShellStream 的读缓冲有自己的内部锁，阻塞的 Read 和 Write 并发是安全的；
+                    // session.Io 只用来串行化没有内部同步的 Write/ChangeWindowSize。
+                    var read = shell.Read(buffer, 0, buffer.Length);
                     if (read <= 0)
                     {
                         break;

@@ -414,6 +414,7 @@ Visual Studio 版的详细构建步骤与产物路径见上面「Visual Studio �
 - **`ToolWindowPane.Frame` 在 `Microsoft.VisualStudio.Shell.15.0` 里声明的类型是 `object`，不是 `IVsWindowFrame`。** 想调 `Show()` 必须自己转一次；直接 `.Frame?.Show()` 编不过。
 - **`CanTrust` 默认是 `true`。** 主机密钥校验的 handler 里不显式置 `false` 就等于零校验——这个默认值的方向很反直觉，`SshSessionManager.BuildClient` 里有注释。
 - **碰 VS 服务前必须切回 UI 线程，且这条不能靠调用方自觉。** `IVsStatusbar`、`IVsWindowFrame`、`DTE`、WebView2 都是 UI 线程专属，而调用方遍布各处（SSH 读取线程、余额轮询、WPF 的 `Loaded`）。统一在 `VsShell.Status()` 和 `WebViewPanelHost.PostRaw()` 里兜住线程，别在调用点假设自己在哪条线程上。`async void` 只允许出现在 WPF 的事件处理器上，且方法体要全程 try/catch——漏出去的异常是进程级崩溃。
+- **`ShellStream.Read` 绝不能包在 `SshSessionManager` 的 `session.Io` 锁里。** `Read` 会阻塞到远端有输出，而 `Input`/`Resize` 在 UI 线程上调用、也要拿同一把锁；终端空闲时敲下第一个字就会把整个 VS UI 线程锁死（编辑器、复制粘贴全跟着无响应）。`ShellStream` 的读缓冲自带内部同步，阻塞读与写并发是安全的，这把锁只保护没有内部同步的 `Write`/`ChangeWindowSize`。
 - **没订阅 shell 的主题广播消息。** `IVsUIShell` 的广播要自己实现 `IVsBroadcastMessageEvents` 再拿 cookie，接口在 17.x 还挪过位置，为一个「锦上添花」的刷新去赌它不划算。现状是面板每次打开都重新下发主题，用户换完主题重开一次面板即可。
 - **`LICENSE` 没有扩展名，vsix 里要改名成 `LICENSE.txt`。** vsixmanifest 的 `<License>` 靠扩展名判定格式，所以 csproj 里用 `<Link>LICENSE.txt</Link>` 换名打进包。
 - **不要给工具窗口设 `BitmapResourceID`。** 项目里没有图标条（`.vsct` 里也没有 `<Bitmaps>`），指过去只会让 VS 找不到资源。不设时用默认图标，四个面板靠 `Caption` 区分。
