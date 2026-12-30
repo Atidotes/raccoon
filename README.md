@@ -280,14 +280,16 @@ npm run build:vs       # = dotnet msbuild src/visualstudio/RaccoonVS.sln -restor
 
 **构建顺序不能反。** `npm run compile` 里的 `clean` 会删掉 `dist/`，而 msbuild 阶段要靠 `dist/webviews/**` 打进 vsix——先打包再编译的话，打出来的 vsix 里一个前端产物都没有，装上去面板是空白。
 
-**装之前先自检 vsix 内容。** 有两样东西缺了都表现为「面板打不开」，但原因完全不同：
+**装之前先自检 vsix 内容。** 下面几样东西缺了都会在运行时报错，但原因各不相同：
 
 ```powershell
-tar -tf src/visualstudio/RaccoonVS/bin/Release/RaccoonVS.vsix | Select-String "WebView2Loader|dist/webviews"
+tar -tf src/visualstudio/RaccoonVS/bin/Release/RaccoonVS.vsix |
+  Select-String "WebView2Loader|dist/webviews|System\.Buffers\.dll|System\.Memory\.dll|System\.Numerics\.Vectors\.dll|System\.Runtime\.CompilerServices\.Unsafe\.dll|System\.ValueTuple\.dll"
 ```
 
 - `runtimes/win-x64/native/WebView2Loader.dll` —— 缺了 WebView2 初始化失败。这个文件在 csproj 里是显式链接进 vsix 的（NuGet 按 RID 约定布局，VSSDK 的默认收集不保证会算进来），路径由 NuGet 解析，升级 WebView2 包版本时不用改。
 - `dist/webviews/<app>/index.html` 四个 —— 缺了说明构建顺序反了。
+- `System.Buffers.dll`、`System.Memory.dll`、`System.Numerics.Vectors.dll`、`System.Runtime.CompilerServices.Unsafe.dll`、`System.ValueTuple.dll` —— SSH.NET 2026 在 .NET Framework 下的运行期依赖。VSSDK 的 `SuppressFromVsix` 清单会把它们当作「VS 也自带」而从 vsix 里剔掉，但 VS 自带的是更旧的版本，重定向覆盖不到 SSH.NET 请求的版本，SSH 一连接就报 `未能加载 System.Buffers, Version=4.0.5.0`。csproj 的 `IncludeSshNetRuntimeDependencies` 目标会把它们强制补回；缺了就是这一步没生效。
 
 **安装**：关掉 VS，双击 vsix 按提示装（或 `VSIXInstaller.exe /q <路径>`）；装的时候 VS 必须是关闭状态，否则要重启。
 

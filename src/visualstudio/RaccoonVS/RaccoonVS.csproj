@@ -203,6 +203,47 @@
            Text="缺少前端产物 dist/webviews/%(_WebviewApp.Identity)/index.html。先在仓库根跑 npm run compile，再打包。" />
   </Target>
 
+  <!--
+    SSH.NET 2026.0.0 在 .NET Framework 下的运行期依赖必须自己带进 VSIX。
+
+    它的程序集引用里有 System.Buffers 4.0.5.0、System.Memory 4.0.5.0、
+    System.Numerics.Vectors 4.1.6.0、System.Runtime.CompilerServices.Unsafe 6.0.3.0、
+    System.ValueTuple 4.0.5.0（由 Microsoft.Bcl.Cryptography / System.Memory 包带进来）。
+    这些 DLL 会正常 Copy Local 到 bin，但 VSSDK 的 Microsoft.VsSDK.targets 里有一份
+    SuppressFromVsix 清单，把它们当成「VS 也自带」的程序集，在 RemoveVSSDKAssemblies
+    里从 VSIX 里删掉了。问题在于 VS 自带的是旧版本（devenv.exe.config 的重定向和
+    PublicAssemblies 里：System.Buffers 4.0.4.0、System.Memory 4.0.2.0、
+    System.Numerics.Vectors 4.1.5.0、System.Runtime.CompilerServices.Unsafe 6.0.1.0、
+    System.ValueTuple 4.0.3.0），而 SSH.NET 请求的版本超出了重定向的 oldVersion 上界，
+    不会统一到 VS 的旧版本，只会在运行时抛 FileNotFoundException。表现就是 SSH 连接报
+    「未能加载 System.Buffers, Version=4.0.5.0」。
+
+    所以必须在 RemoveVSSDKAssemblies 之后把 bin 里的这几个文件重新塞回 VSIXSourceItem。
+    只按 NuGetPackageId 挑这几个包，避免把 VS SDK 自己的程序集也带进 VSIX。
+  -->
+  <Target Name="IncludeSshNetRuntimeDependencies"
+          AfterTargets="RemoveVSSDKAssemblies"
+          BeforeTargets="CreateVsixContainer">
+    <ItemGroup>
+      <!-- 先删掉同名旧条目：哪天 VSSDK 不再剔除它们，这里也不会打进两份。 -->
+      <VSIXSourceItem Remove="@(VSIXSourceItem)"
+                      Condition="'%(VSIXSourceItem.Extension)' == '.dll' And ('%(VSIXSourceItem.Filename)' == 'System.Buffers' Or '%(VSIXSourceItem.Filename)' == 'System.Memory' Or '%(VSIXSourceItem.Filename)' == 'System.Numerics.Vectors' Or '%(VSIXSourceItem.Filename)' == 'System.Runtime.CompilerServices.Unsafe' Or '%(VSIXSourceItem.Filename)' == 'System.ValueTuple')" />
+      <VSIXSourceItem Include="@(ReferenceCopyLocalPaths)"
+                      Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll' And ('%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'System.Buffers' Or '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'System.Memory' Or '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'System.Numerics.Vectors' Or '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'System.Runtime.CompilerServices.Unsafe' Or '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'System.ValueTuple')">
+        <ForceIncludeInVsix>true</ForceIncludeInVsix>
+        <IncludeInVSIX>true</IncludeInVSIX>
+      </VSIXSourceItem>
+    </ItemGroup>
+
+    <!-- 五个都在才算成功；少任何一个，SSH 连接都会在运行时报程序集加载失败。 -->
+    <ItemGroup>
+      <_SshNetRuntimeDependency Include="@(VSIXSourceItem)"
+                                Condition="'%(VSIXSourceItem.Extension)' == '.dll' And ('%(VSIXSourceItem.Filename)' == 'System.Buffers' Or '%(VSIXSourceItem.Filename)' == 'System.Memory' Or '%(VSIXSourceItem.Filename)' == 'System.Numerics.Vectors' Or '%(VSIXSourceItem.Filename)' == 'System.Runtime.CompilerServices.Unsafe' Or '%(VSIXSourceItem.Filename)' == 'System.ValueTuple')" />
+    </ItemGroup>
+    <Error Condition="'@(_SshNetRuntimeDependency->Count())' != '5'"
+           Text="SSH.NET 的运行期依赖没有全部打进 VSIX：应有 System.Buffers / System.Memory / System.Numerics.Vectors / System.Runtime.CompilerServices.Unsafe / System.ValueTuple 五个，实际 @(_SshNetRuntimeDependency->Count()) 个。检查 IncludeSshNetRuntimeDependencies 目标是否因 VSSDK 版本变化而失效。" />
+  </Target>
+
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 
   <!--

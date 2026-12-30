@@ -89,6 +89,17 @@ jobs:
             throw "vsix 里没有 WebView2Loader.dll，WebView2 起不来"
           }
 
+          # SSH.NET 的运行期依赖。VSSDK 的 SuppressFromVsix 会把 System.Buffers 等
+          # 「VS 也自带」的程序集从 VSIX 剔掉，而 VS 自带的版本比 SSH.NET 需要的旧，
+          # 运行时不会走重定向，SSH 一连接就报「未能加载 System.Buffers, Version=4.0.5.0」。
+          # csproj 的 IncludeSshNetRuntimeDependencies 已经把它们补回去了，这里守住结果。
+          foreach ($dll in @('System.Buffers.dll', 'System.Memory.dll', 'System.Numerics.Vectors.dll',
+                             'System.Runtime.CompilerServices.Unsafe.dll', 'System.ValueTuple.dll')) {
+            if (-not ($entries -contains $dll)) {
+              throw "vsix 里缺少 $dll，SSH 连接会在运行时报程序集加载失败"
+            }
+          }
+
           # 清单版本号。打包时 csproj 的 StampVsixVersion 把 __VSIX_VERSION__ 换成上面那个
           # 版本号——不换的话 vsix 装不上，报 InvalidExtensionManifestException「版本字符串
           # 部分太短或太长」，而打包那一步是完全成功的，错误要等安装才炸。所以从打好的包里
