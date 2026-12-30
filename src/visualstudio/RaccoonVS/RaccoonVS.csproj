@@ -210,8 +210,9 @@
     System.Numerics.Vectors 4.1.6.0、System.Runtime.CompilerServices.Unsafe 6.0.3.0、
     System.ValueTuple 4.0.5.0（由 Microsoft.Bcl.Cryptography / System.Memory 等包带进来）。
     前四个 DLL 会正常 Copy Local 到 bin，但 VSSDK 的 Microsoft.VsSDK.targets 里有一份
-    SuppressFromVsix 清单，把它们当成「VS 也自带」的程序集，在 RemoveVSSDKAssemblies
-    里从 VSIX 里删掉了。问题在于 VS 自带的是旧版本（devenv.exe.config 的重定向和
+    SuppressFromVsix 清单，把它们当成「VS 也自带」的程序集，在 GetVsixSourceItems
+    （CreateVsixSourceItemFromReferences 任务）里从 VSIX 里删掉了。问题在于 VS 自带的是
+    旧版本（devenv.exe.config 的重定向和
     PublicAssemblies 里：System.Buffers 4.0.4.0、System.Memory 4.0.2.0、
     System.Numerics.Vectors 4.1.5.0、System.Runtime.CompilerServices.Unsafe 6.0.1.0、
     System.ValueTuple 4.0.3.0），而 SSH.NET 请求的版本超出了重定向的 oldVersion 上界，
@@ -223,12 +224,17 @@
     实际要发的是包里的 lib/net47 门面 DLL（4.0.5.0），它只出现在 ReferencePath 里，
     必须单独从那里取。
 
-    所以必须在 RemoveVSSDKAssemblies 之后把上面这些文件重新塞回 VSIXSourceItem。
+    所以必须在 GetVsixSourceItems 之后把上面这些文件重新塞回 VSIXSourceItem。
+    注意时机：CreateVsixContainer 实际打的是 GenerateFileManifest 生成的 files.json，
+    而 GenerateFileManifest 是 CreateVsixContainer 的依赖、先于它执行。只挂
+    BeforeTargets="CreateVsixContainer" 已经太晚，清单里不会有这些文件（构建能过，
+    装进 VS 才缺 DLL）。所以这里挂 AfterTargets="GetVsixSourceItems" 并且
+    BeforeTargets="GenerateFileManifest"。
     只按 NuGetPackageId 挑这些包，避免把 VS SDK 自己的程序集也带进 VSIX。
   -->
   <Target Name="IncludeSshNetRuntimeDependencies"
-          AfterTargets="RemoveVSSDKAssemblies"
-          BeforeTargets="CreateVsixContainer">
+          AfterTargets="GetVsixSourceItems"
+          BeforeTargets="GenerateFileManifest">
     <ItemGroup>
       <!-- 先删掉同名旧条目：哪天 VSSDK 不再剔除它们，这里也不会打进两份。 -->
       <VSIXSourceItem Remove="@(VSIXSourceItem)"

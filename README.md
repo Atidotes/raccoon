@@ -276,14 +276,14 @@ npm run compile        # 必须先跑：compile 里的 clean 会删 dist，而 m
 npm run build:vs       # = dotnet msbuild src/visualstudio/RaccoonVS.sln -restore -p:Configuration=Release
 ```
 
-产物在 `src/visualstudio/RaccoonVS/bin/Release/RaccoonVS.vsix`。
+产物在 `src/visualstudio/RaccoonVS/bin/Release/net48/RaccoonVS.vsix`。
 
 **构建顺序不能反。** `npm run compile` 里的 `clean` 会删掉 `dist/`，而 msbuild 阶段要靠 `dist/webviews/**` 打进 vsix——先打包再编译的话，打出来的 vsix 里一个前端产物都没有，装上去面板是空白。
 
 **装之前先自检 vsix 内容。** 下面几样东西缺了都会在运行时报错，但原因各不相同：
 
 ```powershell
-tar -tf src/visualstudio/RaccoonVS/bin/Release/RaccoonVS.vsix |
+tar -tf src/visualstudio/RaccoonVS/bin/Release/net48/RaccoonVS.vsix |
   Select-String "WebView2Loader|dist/webviews|System\.Buffers\.dll|System\.Memory\.dll|System\.Numerics\.Vectors\.dll|System\.Runtime\.CompilerServices\.Unsafe\.dll|System\.ValueTuple\.dll"
 ```
 
